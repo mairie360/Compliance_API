@@ -1,0 +1,12 @@
+# GDPR usage simulation (MAIR-497), played by mairie360/CICD tests/gdpr/simulation on the test
+# stack only (docker-compose-gdpr-simulation.yml, gdpr_simulation_test.sh).
+#
+# Fictitious personas with unique values go through the marker journey of MAIR-290
+# (gdpr-marker.yaml); the logs of every container, the Redis keys, the database after the purge and
+# a sample of its free-text columns are then checked and reviewed (CICD analyze.mjs).
+version: 1
+journey: gdpr-marker.yaml
+personas: 4
+# This service stores nothing a caller sends (it receives account ids and erases them), so nothing
+# of a persona is stored and no erase step is needed.
+erased: 0

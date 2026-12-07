@@ -71,6 +71,17 @@ echoed. The `Scan and erasure` folder replays the journeys: the role-`service` J
 leaves no erasure behind, then the service runs a scan, erases account 2 and reads its steps back. `baseUrl` is
 overridden with `--env-var` by the compose file; the committed default targets `localhost:3004`.
 
+The GDPR promotion gates of mairie360/CICD (between staging and the Prod approval) run two more stacks, as in
+API_template: `./gdpr_marker_test.sh` (`docker-compose-gdpr-marker.yml`) plays `gdpr-marker.yaml` with a
+marker user (wrong service secret, session token, values in query strings and bodies, unknown accounts,
+a scan) and searches the logs of every container for its values and for the service secret of the run;
+`./gdpr_simulation_test.sh` (`docker-compose-gdpr-simulation.yml`, `GDPR_SIMULATION=test-stack`) plays the
+same journey with personas (`gdpr-simulation.yaml`, `erased: 0`: this service stores nothing a caller
+sends), back-dates a probe session and connection log, runs the purge and the database checks. The request
+log is `request_logger()` of the lib (method and path, never the query string) and the request span hides
+the query string (`hide_query` / `RedactedRootSpanBuilder`): a journey step never puts a marker value in
+the path. `tests/mair_1319_gdpr_journey.rs` checks the wiring.
+
 In those three stacks the API service is `image: ${IMAGE_REF}` (no `build:` block): CI sets `IMAGE_REF` to the
 published `ghcr.io/mairie360/<name>:dev-<sha>` image, and the scripts build `compliance-api:local` from
 `development.Dockerfile` when it is empty. That image is distroless (no shell, no curl), so readiness is a

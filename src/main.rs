@@ -7,6 +7,7 @@
     clippy::cast_sign_loss
 )]
 
+use actix_web::middleware::from_fn;
 use actix_web::{middleware, web, App, HttpServer};
 
 use compliance_api::auth::ServiceToken;
@@ -21,6 +22,9 @@ use compliance_api::store::pg::PgStore;
 
 use mairie360_api_lib::env_manager::{get_critical_env_var, get_env_var};
 use mairie360_api_lib::logging::telemetry::{init_telemetry, TracingLogger};
+use mairie360_api_lib::request_log::{
+    hide_query, request_logger, restore_query, RedactedRootSpanBuilder,
+};
 use mairie360_api_lib::state::AppState;
 
 use utoipa::OpenApi;
@@ -106,10 +110,15 @@ async fn main() -> std::io::Result<()> {
             .app_data(data.clone())
             .app_data(connectors.clone())
             .app_data(service_token.clone())
-            .wrap(middleware::Logger::default())
+            // Method and path only, never the query string: a caller may put a value there by
+            // mistake (see `request_log` of mairie360_api_lib).
+            .wrap(request_logger())
             // One span per request (MAIR-503), including those refused by the service-token gate;
-            // it continues the `traceparent` of the caller.
-            .wrap(TracingLogger::default())
+            // it continues the `traceparent` of the caller. The query string is hidden from the
+            // span and given back to the handlers.
+            .wrap(from_fn(restore_query))
+            .wrap(TracingLogger::<RedactedRootSpanBuilder>::new())
+            .wrap(from_fn(hide_query))
             // Every response is JSON or plain text: forbid browsers from sniffing it as HTML.
             .wrap(middleware::DefaultHeaders::new().add(("X-Content-Type-Options", "nosniff")))
             // 1. Swagger UI and the OpenAPI document (public), only where explicitly enabled:

@@ -1,0 +1,50 @@
+# GDPR log marker journey (MAIR-290), played by mairie360/CICD tests/gdpr/marker.
+#
+# A marker user with unique values goes through the routes of this service: only services call it,
+# with the instance's service secret, and it receives user ids, never what an agent wrote. The
+# journey therefore sends the marker's values where a caller could put them by mistake: in the
+# query string, in a wrong service secret, in a session token, in a body the routes do not read, in
+# a path segment. The logs of every container of docker-compose-gdpr-marker.yml are then searched
+# for its values (gdpr_marker_test.sh). A log describes an error by its type and context, never by
+# the value it received.
+version: 1
+target: http://compliance:3004
+wait: /ready
+# The service secret of this run, from test_secrets.sh.
+env: [COMPLIANCE_API_TOKEN]
+steps:
+  - name: send the marker as a wrong service secret (deliberate error)
+    request: {method: GET, path: /api/v1/masking-patterns, headers: {X-Internal-Token: "{{marker.password}}"}}
+    expect: [401]
+  - name: send the marker as a session token without the service secret (deliberate error)
+    request: {method: POST, path: /api/v1/scans, headers: {Authorization: "Bearer {{marker.email}}"}}
+    expect: [401]
+  - name: erase an unknown account with the marker in the query string (deliberate error)
+    request:
+      method: POST
+      path: "/api/v1/erasures/999999?email={{marker.email}}&name={{marker.last_name}}"
+      headers: {X-Internal-Token: "{{env.COMPLIANCE_API_TOKEN}}"}
+    expect: [404]
+  - name: erase an account named by a word instead of its id, with the marker in the body (deliberate error)
+    request:
+      method: POST
+      path: /api/v1/erasures/unknown
+      headers: {X-Internal-Token: "{{env.COMPLIANCE_API_TOKEN}}"}
+      json: {first_name: "{{marker.first_name}}", phone: "{{marker.phone}}"}
+    expect: [404]
+  - name: read the erasure of an unknown account with the marker in the query string (deliberate error)
+    request:
+      method: GET
+      path: "/api/v1/erasures/999999?search={{marker.email}}"
+      headers: {X-Internal-Token: "{{env.COMPLIANCE_API_TOKEN}}"}
+    expect: [404]
+  - name: run a scan with the marker in the query string and the body
+    request:
+      method: POST
+      path: "/api/v1/scans?search={{marker.email}}"
+      headers: {X-Internal-Token: "{{env.COMPLIANCE_API_TOKEN}}"}
+      json: {email: "{{marker.email}}", last_name: "{{marker.last_name}}"}
+    expect: [200]
+  - name: call an unknown route with the marker in the query string (deliberate error)
+    request: {method: GET, path: "/api/v1/unknown?search={{marker.email}}&phone={{marker.phone}}", headers: {X-Internal-Token: "{{env.COMPLIANCE_API_TOKEN}}"}}
+    expect: [404]
