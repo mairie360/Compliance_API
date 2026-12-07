@@ -54,8 +54,8 @@ pub fn scan_interval(value: Option<&str>) -> Option<std::time::Duration> {
 pub mod tests {
     use super::{run_database_scan, scan_interval};
     use crate::store::{
-        Action, ComplianceStore, ErasureTargets, Finding, JournalEntry, Step, StepState,
-        StepStatus, Storage, StoreError,
+        Action, Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Refusal,
+        Step, StepState, StepStatus, Storage, StoreError,
     };
     use async_trait::async_trait;
     use std::sync::Mutex;
@@ -114,8 +114,14 @@ pub mod tests {
         async fn unfinished_erasures(&self) -> Result<Vec<i32>, StoreError> {
             Ok(vec![])
         }
-        async fn anonymize(&self, _: i32) -> Result<(), StoreError> {
-            Ok(())
+        async fn anonymize(&self, _: i32) -> Result<Anonymization, StoreError> {
+            Err(StoreError("not used by the scan".into()))
+        }
+        async fn erasure_refusal(&self, _: i32) -> Result<Option<Refusal>, StoreError> {
+            Ok(None)
+        }
+        async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError> {
+            Ok(vec![])
         }
     }
 

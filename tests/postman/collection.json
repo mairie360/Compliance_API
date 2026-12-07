@@ -558,10 +558,16 @@
                   "pm.test(\"Status is 202\", function () {",
                   "    pm.response.to.have.status(202);",
                   "});",
-                  "pm.test(\"The steps of the erasure are returned\", function () {",
-                  "    const steps = pm.response.json();",
-                  "    pm.expect(steps).to.be.an('array').that.is.not.empty;",
-                  "    steps.forEach((s) => pm.expect(s).to.include.keys('step', 'status', 'attempts'));",
+                  "pm.test(\"MAIR-1314 The steps and the anonymization are returned\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.keys('steps', 'anonymization');",
+                  "    pm.expect(body.steps).to.be.an('array').that.is.not.empty;",
+                  "    body.steps.forEach((s) => pm.expect(s).to.include.keys('step', 'status', 'attempts'));",
+                  "    pm.expect(body.steps.every((s) => s.status === 'done')).to.eql(true);",
+                  "    pm.expect(body.anonymization.user_id).to.eql(2);",
+                  "    pm.expect(body.anonymization.already_anonymized).to.eql(false);",
+                  "    pm.expect(body.anonymization.handed_over_to).to.eql(1);",
+                  "    pm.expect(body.anonymization.revoked_sessions).to.be.an('array');",
                   "});"
                 ]
               }
@@ -606,6 +612,174 @@
                   "    const steps = pm.response.json();",
                   "    pm.expect(steps).to.be.an('array').that.is.not.empty;",
                   "    steps.forEach((s) => pm.expect(s.status).to.be.a('string'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1314 Erasing account 2 again changes nothing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"The database step does not run twice\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.anonymization).to.eql(null);",
+                  "    pm.expect(body.steps.every((s) => s.status === 'done')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1314 Erasure of the seeded administrator is refused",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test(\"The reason is given, nothing else\", function () {",
+                  "    pm.expect(pm.response.json()).to.eql({ reason: 'seeded_admin' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1314 The refused erasure ran no step",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "1"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"Plain text, no erasure recorded\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.eql('No erasure was requested for this account.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1314 Erasure of an unknown account answers 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
                   "});"
                 ]
               }

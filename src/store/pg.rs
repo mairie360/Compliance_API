@@ -1,7 +1,8 @@
 //! `ComplianceStore` on Postgres, as the `compliance_api` role (MAIR-498).
 
 use super::{
-    ComplianceStore, ErasureTargets, Finding, JournalEntry, Step, StepState, StepStatus, StoreError,
+    Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Refusal, Step,
+    StepState, StepStatus, StoreError,
 };
 use async_trait::async_trait;
 use mairie360_api_lib::database::db_interface::{ApiRequestDto, QueryParam};
@@ -96,12 +97,20 @@ view!(TargetsView, "SELECT row_to_json(t) FROM (SELECT (fn_erasure_targets($1) -
 view!(EnsureStepsView, "INSERT INTO erasure_steps (user_id, step) SELECT $1, s FROM unnest(ARRAY['resend', 'database', 's3', 'redis', 'backup_key']) AS s ON CONFLICT DO NOTHING");
 view!(StepsView, "SELECT row_to_json(t) FROM (SELECT step, status, attempts, last_error FROM erasure_steps WHERE user_id = $1 AND step <> 'keycloak') t");
 view!(RecordStepView, "UPDATE erasure_steps SET status = $3, attempts = attempts + 1, last_error = NULLIF($4, ''), updated_at = now() WHERE user_id = $1 AND step = $2");
-view!(UnfinishedView, "SELECT row_to_json(t) FROM (SELECT DISTINCT user_id AS id FROM erasure_steps WHERE status <> 'done' AND step <> 'keycloak' ORDER BY 1) t");
+view!(UnfinishedView, "SELECT row_to_json(t) FROM (SELECT DISTINCT user_id AS id FROM erasure_steps WHERE status NOT IN ('done', 'refused') AND step <> 'keycloak' ORDER BY 1) t");
 view!(
     UserExistsView,
     "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)"
 );
-view!(AnonymizeView, "SELECT anonymize_user($1) IS NOT NULL");
+view!(AnonymizeView, "SELECT anonymize_user($1)");
+view!(
+    RefusalView,
+    "SELECT row_to_json(t) FROM (SELECT fn_erasure_refusal($1) AS reason) t"
+);
+view!(
+    ArchivedOverdueView,
+    "SELECT row_to_json(t) FROM (SELECT fn_archived_overdue_users() AS id) t"
+);
 
 #[derive(Debug, serde::Serialize, Deserialize)]
 struct UserIdRow {
@@ -113,6 +122,7 @@ fn status_text(status: StepStatus) -> &'static str {
         StepStatus::Pending => "pending",
         StepStatus::Done => "done",
         StepStatus::Failed => "failed",
+        StepStatus::Refused => "refused",
     }
 }
 
@@ -211,15 +221,44 @@ impl ComplianceStore for PgStore {
         Ok(rows.into_iter().map(|r| r.id).collect())
     }
 
-    async fn anonymize(&self, user_id: i32) -> Result<(), StoreError> {
+    async fn anonymize(&self, user_id: i32) -> Result<Anonymization, StoreError> {
         self.db
-            .fetch_scalar::<bool, _>(&AnonymizeView {
+            .fetch_one::<Anonymization, _>(&AnonymizeView {
                 params: vec![QueryParam::I32(user_id)],
             })
             .await
-            .map(|_| ())
             .map_err(err)
     }
+
+    async fn erasure_refusal(&self, user_id: i32) -> Result<Option<Refusal>, StoreError> {
+        let rows = self
+            .db
+            .fetch_all::<RefusalRow, _>(&RefusalView {
+                params: vec![QueryParam::I32(user_id)],
+            })
+            .await
+            .map_err(err)?;
+        match rows.into_iter().next().and_then(|r| r.reason) {
+            None => Ok(None),
+            Some(reason) => Refusal::from_reason(&reason)
+                .map(Some)
+                .ok_or_else(|| StoreError(format!("unexpected erasure refusal {reason}"))),
+        }
+    }
+
+    async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError> {
+        let rows = self
+            .db
+            .fetch_all::<UserIdRow, _>(&ArchivedOverdueView { params: vec![] })
+            .await
+            .map_err(err)?;
+        Ok(rows.into_iter().map(|r| r.id).collect())
+    }
+}
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+struct RefusalRow {
+    reason: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, Deserialize)]
