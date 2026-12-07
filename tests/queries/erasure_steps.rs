@@ -78,3 +78,28 @@ async fn mair_1314_refusal_overdue_accounts_and_refused_steps_as_the_api_role() 
         "a refused erasure is not retried"
     );
 }
+
+/// The actions of the scan run as `compliance_api`: the purge of what is left on anonymized
+/// accounts and the retention run.
+#[actix_web::test]
+#[serial]
+async fn mair_1315_purge_and_retention_run_as_the_api_role() {
+    let state = AppState::new(
+        UNREACHABLE_REDIS.to_owned(),
+        get_shared_db_as(API_ROLE).await,
+    )
+    .await;
+    let store = PgStore::new(state.get_smart_db().clone());
+    store
+        .purge_erased_user_data()
+        .await
+        .expect("purge the data left on anonymized accounts");
+    let applied = store
+        .apply_retention_policies()
+        .await
+        .expect("apply the retention policies");
+    assert!(
+        applied.iter().any(|p| p.location == "sessions"),
+        "{applied:?}"
+    );
+}

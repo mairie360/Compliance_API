@@ -179,6 +179,14 @@ pub struct Anonymization {
     pub revoked_sessions: Vec<String>,
 }
 
+/// Rows removed by a purge, per table (or `table.column`): a count, never a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Purged {
+    pub location: String,
+    /// `None` when the policy of that table did nothing (a strategy that is not applied).
+    pub rows: Option<i64>,
+}
+
 /// Why `anonymize_user()` would refuse an erasure (`fn_erasure_refusal`), read before any step
 /// runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +258,10 @@ pub trait ComplianceStore: Send + Sync {
     /// `fn_archived_overdue_users()`: the accounts archived longer than the `users` retention
     /// policy, not anonymized yet.
     async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError>;
+    /// `fn_purge_erased_user_data()`: removes what is left on the anonymized accounts.
+    async fn purge_erased_user_data(&self) -> Result<Vec<Purged>, StoreError>;
+    /// `fn_apply_retention_policies()`: applies the retention policies of the instance now.
+    async fn apply_retention_policies(&self) -> Result<Vec<Purged>, StoreError>;
 }
 
 /// A store failure, described without the data (the lib's errors are already value-free).
