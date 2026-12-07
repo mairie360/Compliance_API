@@ -139,6 +139,10 @@ pub enum StepStatus {
     Pending,
     Done,
     Failed,
+    /// `anonymize_user()` would refuse the erasure (seeded administrator, no other active
+    /// administrator to take the account's objects over): terminal, never retried, and no step
+    /// outside the database runs for it. A new request runs the steps again once it is allowed.
+    Refused,
 }
 
 /// A row of `erasure_steps`.
@@ -149,6 +153,64 @@ pub struct StepState {
     pub attempts: i32,
     /// A short reason, never a value of the user.
     pub last_error: Option<String>,
+}
+
+/// What `anonymize_user()` did (its JSON answer). `handed_over_to`, `deleted_private_events` and
+/// `revoked_sessions` are absent when the account was already anonymized. The caller that
+/// requested the erasure publishes `revoked_sessions` to the revocation list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Anonymization {
+    #[schema(example = 42)]
+    pub user_id: i32,
+    /// `true` when the account had already been anonymized: nothing was changed.
+    #[schema(example = false)]
+    pub already_anonymized: bool,
+    /// The administrator who took over the account's groups, projects and non-private events.
+    #[serde(default)]
+    #[schema(example = 1, nullable)]
+    pub handed_over_to: Option<i32>,
+    /// Private events of the account, deleted.
+    #[serde(default)]
+    #[schema(example = 3, nullable)]
+    pub deleted_private_events: Option<i64>,
+    /// Sessions of the account, closed (ids, never a token).
+    #[serde(default)]
+    #[schema(example = json!(["0b6c1d3e-7a52-4f0e-9a43-5f1c2d8e9b10"]))]
+    pub revoked_sessions: Vec<String>,
+}
+
+/// Why `anonymize_user()` would refuse an erasure (`fn_erasure_refusal`), read before any step
+/// runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// No such account.
+    UnknownUser,
+    /// The seeded administrator (id 1).
+    SeededAdmin,
+    /// No other active administrator can take the account's objects over.
+    NoAdmin,
+}
+
+impl Refusal {
+    /// The reason `fn_erasure_refusal` returns, `None` for an unexpected one.
+    #[must_use]
+    pub fn from_reason(reason: &str) -> Option<Self> {
+        match reason {
+            "unknown_user" => Some(Self::UnknownUser),
+            "seeded_admin" => Some(Self::SeededAdmin),
+            "no_admin" => Some(Self::NoAdmin),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnknownUser => "unknown_user",
+            Self::SeededAdmin => "seeded_admin",
+            Self::NoAdmin => "no_admin",
+        }
+    }
 }
 
 /// The store the scan and the erasure use.
@@ -182,7 +244,12 @@ pub trait ComplianceStore: Send + Sync {
     /// The users whose erasure is not finished.
     async fn unfinished_erasures(&self) -> Result<Vec<i32>, StoreError>;
     /// `anonymize_user(user_id)` (MAIR-289).
-    async fn anonymize(&self, user_id: i32) -> Result<(), StoreError>;
+    async fn anonymize(&self, user_id: i32) -> Result<Anonymization, StoreError>;
+    /// `fn_erasure_refusal(user_id)`: why `anonymize_user()` would refuse, `None` when it can run.
+    async fn erasure_refusal(&self, user_id: i32) -> Result<Option<Refusal>, StoreError>;
+    /// `fn_archived_overdue_users()`: the accounts archived longer than the `users` retention
+    /// policy, not anonymized yet.
+    async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError>;
 }
 
 /// A store failure, described without the data (the lib's errors are already value-free).
