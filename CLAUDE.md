@@ -234,7 +234,11 @@ Every PR requests a review from the whole team, minus its author: `CarolinHugo`,
   ignored. The caller identity is always `internal` (the secret does not tell the services apart;
   no free-form caller name, it would reach the logs). `401` answers are plain text
   (`Missing or invalid service token.`) and never echo the value. `src/auth.rs` unit tests and
-  `tests/mair_1309_internal_token.rs` check the gate; every caller (Deploiment, the business API,
+  `tests/mair_1309_internal_token.rs` check the gate. `access-matrix.yaml` lists every operation of
+  the spec as `public` (the probes) or `service`, with its callers; `tests/mair_1320_access_matrix.rs`
+  fails when the spec and the matrix differ and calls every `service` operation without the secret,
+  with a wrong one and with session tokens (Admin, role `service`), expecting `401`: **a new route
+  goes into the matrix**. Every caller (Deploiment, the business API,
   the collector, the scan CronJob) must be given the same secret.
 - `src/store/`: `ComplianceStore` (trait, faked in tests) and `PgStore` (as the `compliance_api`
   role of Devops/Database: no read on personal tables, only `fn_compliance_scan()`, the journal and
