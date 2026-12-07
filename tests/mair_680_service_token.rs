@@ -55,7 +55,7 @@ async fn mair_680_hs256_service_token_is_refused_without_jwt_secret() {
         let token = encode(
             &Header::default(),
             &Claims::new("core-api", "service", now() + 3600),
-            &EncodingKey::from_secret(secret.as_bytes()),
+            &EncodingKey::from_secret(secret.as_bytes()).expect("HS256 key"),
         )
         .unwrap();
         assert_eq!(

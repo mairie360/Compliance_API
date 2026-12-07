@@ -92,7 +92,7 @@ pub fn hs256_token(user_id: i32, secret: &str) -> String {
     encode(
         &Header::default(),
         &Claims::new(&user_id.to_string(), "user", now() + 3600),
-        &EncodingKey::from_secret(secret.as_bytes()),
+        &EncodingKey::from_secret(secret.as_bytes()).expect("HS256 key"),
     )
     .expect("encodable token")
 }

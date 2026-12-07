@@ -6,21 +6,29 @@
   ],
   "packageRules": [
     {
-      "description": "cicd.yml, promote-staging.yml and promote-prod.yml each reference the reusable workflow twice (`uses:` and the `cicd_version` input): bump them all in one PR (MAIR-427, MAIR-494).",
+      "description": "Every workflow references the reusable workflow twice (`uses:` SHA and the `cicd_version` input, each with its `# vX.Y.Z` comment): bump them all in one PR.",
       "matchPackageNames": [
         "mairie360/CICD"
       ],
       "groupName": "mairie360/CICD"
+    },
+    {
+      "description": "The public API of mairie360_api_lib exposes jsonwebtoken types (keys, header, errors): the lib and jsonwebtoken move in the same PR, so the API never builds two jsonwebtoken majors",
+      "matchPackageNames": [
+        "mairie360_api_lib",
+        "jsonwebtoken"
+      ],
+      "groupName": "mairie360_api_lib and jsonwebtoken"
     }
   ],
   "customManagers": [
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github/workflows/(cicd|promote-staging|promote-prod)\\.yml$/"
+        "/^\\.github/workflows/(cicd|promote-staging|promote-prod|auto-approve)\\.yml$/"
       ],
       "matchStrings": [
-        "cicd_version:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+        "cicd_version:\\s*[\"']?(?<currentDigest>[0-9a-f]{40})[\"']?\\s*#\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "mairie360/CICD",
       "datasourceTemplate": "github-tags"
