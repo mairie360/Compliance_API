@@ -232,8 +232,8 @@ mod tests {
     use super::connectors::{Connector, Connectors, ErasureContext, Outcome};
     use super::{erase_archived_overdue, retry_unfinished, run_erasure, ErasureRun};
     use crate::store::{
-        Action, Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Refusal,
-        Step, StepState, StepStatus, StoreError,
+        Action, Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Purged,
+        Refusal, Step, StepState, StepStatus, StoreError,
     };
     use async_trait::async_trait;
     use std::collections::BTreeMap;
@@ -351,6 +351,12 @@ mod tests {
         }
         async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError> {
             Ok(self.archived_overdue.clone())
+        }
+        async fn purge_erased_user_data(&self) -> Result<Vec<Purged>, StoreError> {
+            Ok(vec![])
+        }
+        async fn apply_retention_policies(&self) -> Result<Vec<Purged>, StoreError> {
+            Ok(vec![])
         }
     }
 

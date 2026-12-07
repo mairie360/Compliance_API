@@ -257,8 +257,12 @@ answers `409 {"reason"}` (`404` for an unknown account), the unfinished steps ar
 Resend contact of an account that stays is never deleted; a new request runs the steps again once it
 is allowed. The `202` answer carries the steps and `anonymization`, the answer of `anonymize_user()`
 when the database step ran in that request (the business API publishes its `revoked_sessions`).
-After each scheduled scan, the accounts archived longer than the `users` retention policy
-(`fn_archived_overdue_users`) are erased one by one through the same steps (`erase_archived_overdue`).
+Every scan (`scan_and_act`: `POST /api/v1/scans` and the background loop) is followed by the action
+of each kind of finding (`src/scan/actions.rs`), journaled as proof with counts per table only:
+`retention_overdue` runs `fn_apply_retention_policies()` (`retention_applied`), `erased_user_data`
+runs `fn_purge_erased_user_data()` (`erased_user_data_purged`), `archived_overdue` erases the
+accounts of `fn_archived_overdue_users` one by one through the same steps (`erase_archived_overdue`).
+A failing action is journaled `failed` and does not stop the others; the next scan finds the rows again.
 Tests fake the store and the connectors; Resend is tested against `wiremock`. Core is the only account system: there is no Keycloak step any more (`erasure_steps` rows of that step left by earlier versions are ignored until the Database release that removes them; `Storage::Keycloak` is only read back from old journal entries).
 
 ## Log masking patterns and Redis key scan (MAIR-498)

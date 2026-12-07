@@ -1,7 +1,7 @@
 //! `ComplianceStore` on Postgres, as the `compliance_api` role (MAIR-498).
 
 use super::{
-    Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Refusal, Step,
+    Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Purged, Refusal, Step,
     StepState, StepStatus, StoreError,
 };
 use async_trait::async_trait;
@@ -110,6 +110,15 @@ view!(
 view!(
     ArchivedOverdueView,
     "SELECT row_to_json(t) FROM (SELECT fn_archived_overdue_users() AS id) t"
+);
+
+view!(
+    PurgeErasedView,
+    "SELECT row_to_json(t) FROM (SELECT location, rows FROM fn_purge_erased_user_data()) t"
+);
+view!(
+    ApplyRetentionView,
+    "SELECT row_to_json(t) FROM (SELECT table_name AS location, affected AS rows FROM fn_apply_retention_policies()) t"
 );
 
 #[derive(Debug, serde::Serialize, Deserialize)]
@@ -253,6 +262,20 @@ impl ComplianceStore for PgStore {
             .await
             .map_err(err)?;
         Ok(rows.into_iter().map(|r| r.id).collect())
+    }
+
+    async fn purge_erased_user_data(&self) -> Result<Vec<Purged>, StoreError> {
+        self.purged(&PurgeErasedView { params: vec![] }).await
+    }
+
+    async fn apply_retention_policies(&self) -> Result<Vec<Purged>, StoreError> {
+        self.purged(&ApplyRetentionView { params: vec![] }).await
+    }
+}
+
+impl PgStore {
+    async fn purged(&self, query: &impl ApiRequestDto) -> Result<Vec<Purged>, StoreError> {
+        self.db.fetch_all::<Purged, _>(query).await.map_err(err)
     }
 }
 
