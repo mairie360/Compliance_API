@@ -134,7 +134,7 @@ mod tests {
         let hs256 = encode(
             &Header::default(),
             &json!({ "sub": "core-api", "role": "service", "exp": exp(600) }),
-            &EncodingKey::from_secret(b"compliance-test-secret-of-at-least-32-bytes"),
+            &EncodingKey::from_secret(b"compliance-test-secret-of-at-least-32-bytes").unwrap(),
         )
         .unwrap();
         assert_eq!(verify(&hs256), Err("invalid service token"));

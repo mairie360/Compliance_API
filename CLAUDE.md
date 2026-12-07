@@ -87,7 +87,7 @@ in a JSON body served with `nosniff` is not an XSS, escaping is the front's job.
 set that rule to `IGNORE` in `.zap/rules.tsv` with the reason, in every API.
 
 Both the ZAP and k6 stacks carry the OpenAPI coverage gate (MAIR-194) from mairie360/CICD `tests/`, available
-as `cicd-repo/` (checked out by CI, cloned by the scripts at the pinned `cicd_version` otherwise, override with
+as `cicd-repo/` (checked out by CI, cloned by the scripts at the tag commented next to the `cicd_version` SHA otherwise, override with
 `CICD_VERSION`; gitignored). ZAP runs with `--hook zap_hooks.py` and fails when an operation of the served spec was
 never reached, or when an operation requiring `jwt` only got 401/403. The auth rule relies on the spec:
 `endpoints/swagger.rs::SecurityAddon` declares the `jwt` bearer scheme (the name every API uses) at the top level
@@ -197,7 +197,7 @@ on pushes to `main` (plus releases and the three stacks). Its `integration_tests
 standard API config: org preset, GitHub Actions pinned by digest, the `cicd_version` custom manager and the
 `mairie360/CICD` group (both references in `cicd.yml` bumped in one PR).
 
-`auto-approve.yml` calls the reusable auto-approval of mairie360/CICD (same tag on `uses:` and `cicd_version`), which approves a Renovate PR only while Renovate alone wrote and pushed it and takes the approval back after any other push; `pull-requests: write` only (`tests/mair_685_auto_approve.rs`). Both `Dockerfile`s pin their base
+`auto-approve.yml` calls the reusable auto-approval of mairie360/CICD (same commit SHA, with its `# vX.Y.Z` tag in a comment, on `uses:` and `cicd_version`), which approves a Renovate PR only while Renovate alone wrote and pushed it and takes the approval back after any other push; `pull-requests: write` only (`tests/mair_685_auto_approve.rs`). Both `Dockerfile`s pin their base
 images by digest (`tests/dockerfile_test.rs` enforces it) and build with `--locked`; the production one builds
 the dependencies in their own cached layer first (MAIR-427). Every advisory ignored in `.cargo/audit.toml` carries
 a comment saying why it does not apply and when to drop it: no bare ignore, and a patched version is taken with
@@ -289,4 +289,4 @@ A push to `main` only releases dev (`cicd.yml` stops at `release-dev`). Staging 
 `gh workflow run promote-staging.yml -R mairie360/Compliance_API [-f sha=<sha>]`, then `promote-prod.yml`
 (environments `Staging` / `Prod`). Staging refuses a commit without `dev-<sha>` and a green main run, and runs
 the integration, ZAP and k6 stacks on that image; prod refuses one without `staging-<sha>` and tags the version semantic-release computes
-for that commit. `cicd.yml`, `promote-staging.yml` and `promote-prod.yml` pin the same mairie360/CICD release (one Renovate group).
+for that commit. `cicd.yml`, `promote-staging.yml`, `promote-prod.yml` and `auto-approve.yml` pin the same mairie360/CICD release by commit SHA with the tag in a comment (one Renovate group; `tests/mair_1325_aligned_versions.rs` checks it, with the lib, jsonwebtoken and Rust versions shared with the other APIs).
