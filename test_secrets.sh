@@ -20,7 +20,9 @@
 # Exports JWT_PUBLIC_KEY, COMPLIANCE_API_TOKEN and ADMIN_JWT (user 1, the Admin seeded by
 # liquibase, valid 2 hours) and defines sign_jwt and sign_jwt_file. Needs openssl 3.
 
-if [ "${#COMPLIANCE_API_TOKEN}" -lt 32 ]; then
+# The runners pass it through compose command lines and ZAP's replacer (shell-split): an exported
+# value must stay within [A-Za-z0-9._~-], otherwise a fresh one is drawn.
+if [ "${#COMPLIANCE_API_TOKEN}" -lt 32 ] || [[ ! "$COMPLIANCE_API_TOKEN" =~ ^[A-Za-z0-9._~-]+$ ]]; then
     COMPLIANCE_API_TOKEN="$(openssl rand -hex 32)" || return 1
 fi
 export COMPLIANCE_API_TOKEN

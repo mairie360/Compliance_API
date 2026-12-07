@@ -39,12 +39,19 @@ pub struct ServiceToken(String);
 impl ServiceToken {
     /// # Errors
     ///
-    /// When `secret` (trimmed) is shorter than [`MIN_SERVICE_TOKEN_LENGTH`] characters.
+    /// When `secret` (trimmed) is shorter than [`MIN_SERVICE_TOKEN_LENGTH`] characters, or holds a
+    /// character a header value cannot carry as is (anything but visible ASCII): the API would
+    /// start and refuse every call.
     pub fn new(secret: &str) -> Result<Self, String> {
         let secret = secret.trim();
         if secret.chars().count() < MIN_SERVICE_TOKEN_LENGTH {
             return Err(format!(
                 "{SERVICE_TOKEN_ENV} must be at least {MIN_SERVICE_TOKEN_LENGTH} characters"
+            ));
+        }
+        if !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(format!(
+                "{SERVICE_TOKEN_ENV} must only hold visible ASCII characters, without spaces"
             ));
         }
         Ok(Self(secret.to_string()))
@@ -267,6 +274,14 @@ mod tests {
             (name == "INTERNAL_API_TOKEN").then(|| SECRET.to_string())
         })
         .is_err());
+    }
+
+    #[test]
+    fn mair_1309_startup_refuses_a_secret_a_header_cannot_carry() {
+        assert!(ServiceToken::new(&"é".repeat(32)).is_err());
+        assert!(ServiceToken::new(&format!("{SECRET} b")).is_err());
+        assert!(ServiceToken::new(&format!("{SECRET}\u{7f}")).is_err());
+        assert!(ServiceToken::new(&format!("  {SECRET}'~!  ")).is_ok());
     }
 
     #[test]
