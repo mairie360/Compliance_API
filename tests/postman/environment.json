@@ -3,10 +3,9 @@
   "_postman_variable_scope": "environment",
   "values": [
     { "key": "baseUrl", "value": "http://localhost:3004", "type": "default", "enabled": true },
-    { "key": "jwt_service", "value": "", "type": "default", "enabled": true },
-    { "key": "jwt_agent", "value": "", "type": "default", "enabled": true },
-    { "key": "jwt_forged", "value": "", "type": "default", "enabled": true },
-    { "key": "jwt_expired", "value": "", "type": "default", "enabled": true },
-    { "key": "jwt_hs256", "value": "", "type": "default", "enabled": true }
+    { "key": "internal_token", "value": "", "type": "default", "enabled": true },
+    { "key": "wrong_internal_token", "value": "", "type": "default", "enabled": true },
+    { "key": "internal_token_short", "value": "", "type": "default", "enabled": true },
+    { "key": "jwt_role_service", "value": "", "type": "default", "enabled": true }
   ]
 }

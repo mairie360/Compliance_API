@@ -10,8 +10,20 @@
 # public key and the tokens leave this script: no key or token valid anywhere is committed, and the
 # API never sees the private key.
 #
-# Exports JWT_PUBLIC_KEY and ADMIN_JWT (user 1, the Admin seeded by liquibase, valid 2 hours) and
-# defines sign_jwt and sign_jwt_file. Needs openssl 3.
+# The routes under /api accept no JWT: the services of the instance send a shared secret in
+# `X-Internal-Token`, read by the API from COMPLIANCE_API_TOKEN (at least 32 characters, the API
+# refuses to start otherwise). Each run gets a fresh one (an exported COMPLIANCE_API_TOKEN of at
+# least 32 characters wins). JWT_PUBLIC_KEY is still required by mairie360_api_lib's startup check,
+# and the signed tokens serve the negative cases: a session JWT, even with the role `service`, must
+# be refused.
+#
+# Exports JWT_PUBLIC_KEY, COMPLIANCE_API_TOKEN and ADMIN_JWT (user 1, the Admin seeded by
+# liquibase, valid 2 hours) and defines sign_jwt and sign_jwt_file. Needs openssl 3.
+
+if [ "${#COMPLIANCE_API_TOKEN}" -lt 32 ]; then
+    COMPLIANCE_API_TOKEN="$(openssl rand -hex 32)" || return 1
+fi
+export COMPLIANCE_API_TOKEN
 
 if [ -z "${JWT_PRIVATE_KEY:-}" ] || [ -z "${JWT_PUBLIC_KEY:-}" ]; then
     JWT_PRIVATE_KEY="$(openssl genpkey -algorithm ed25519 2>/dev/null)" || return 1
