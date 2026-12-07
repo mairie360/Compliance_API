@@ -115,9 +115,11 @@ services:
     environment:
       <<: *common-env
       PUBLIC_URL: http://compliance.development.mairie360.fr
-      # MAIR-680: Core's public key only, no JWT_SECRET, so every HS256 token is refused. Fresh key
-      # pair per run from the matching *_test.sh script (test_secrets.sh), which also signs the
-      # runners' tokens with it: no key or token is committed.
+      # Service secret the callers send in X-Internal-Token (no JWT is accepted under /api): fresh
+      # per run from the matching *_test.sh script (test_secrets.sh), never committed.
+      COMPLIANCE_API_TOKEN: ${COMPLIANCE_API_TOKEN:?COMPLIANCE_API_TOKEN must be set, run the matching *_test.sh script}
+      # Still required by mairie360_api_lib's startup check (no JWT_SECRET, HS256 refused). Fresh
+      # key pair per run from test_secrets.sh: no key or token is committed.
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?JWT_PUBLIC_KEY must be set, run the matching *_test.sh script}
       JWT_TIMEOUT: 3600
     depends_on:
@@ -157,8 +159,6 @@ services:
       run /etc/newman/collection.json
       --environment /etc/newman/environment.json
       --env-var baseUrl=http://compliance:3004
-      --env-var jwt_service=${JWT_SERVICE:?JWT_SERVICE must be set, run ./integration_test.sh}
-      --env-var jwt_agent=${JWT_AGENT:?JWT_AGENT must be set, run ./integration_test.sh}
-      --env-var jwt_forged=${JWT_FORGED:?JWT_FORGED must be set, run ./integration_test.sh}
-      --env-var jwt_expired=${JWT_EXPIRED:?JWT_EXPIRED must be set, run ./integration_test.sh}
+      --env-var internal_token=${COMPLIANCE_API_TOKEN:?COMPLIANCE_API_TOKEN must be set, run ./integration_test.sh}
+      --env-var jwt_role_service=${JWT_ROLE_SERVICE:?JWT_ROLE_SERVICE must be set, run ./integration_test.sh}
       --bail

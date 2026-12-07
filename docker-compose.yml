@@ -133,6 +133,11 @@ services:
       # refuses at startup unless JWT_ALLOW_WEAK_SECRET is set: dev stack only, never a deployment.
       # Sign dev tokens with that pair, see CLAUDE.md ("Session tokens"), or export your own
       # JWT_PUBLIC_KEY before `docker compose up`.
+      # Service secret the callers send in X-Internal-Token (at least 32 characters, the API refuses
+      # to start otherwise). The default is a placeholder for this dev stack only; export your own
+      # (`openssl rand -hex 32`) before `docker compose up` to use another one.
+      COMPLIANCE_API_TOKEN: ${COMPLIANCE_API_TOKEN:-dev-only-compliance-api-token-not-a-secret}
+      # Still required by mairie360_api_lib's startup check.
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:------BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAKW8bV4kiFUo8hmOEU3+lXdqZL1wmKvBw6smUyjpmXks=\n-----END PUBLIC KEY-----}
       JWT_TIMEOUT: 3600
       JWT_ALLOW_WEAK_SECRET: "true"
