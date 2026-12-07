@@ -1,0 +1,46 @@
+# Access matrix of Compliance_API: for every operation of the OpenAPI, who may call it.
+#
+# Only the services of the instance call this API, with the instance's service secret in the
+# `X-Internal-Token` header (COMPLIANCE_API_TOKEN). No session JWT is accepted, whatever its role:
+# agents never call it, not even administrators. tests/mair_1320_access_matrix.rs reads the spec
+# the API serves and fails when an operation is missing here or listed here without existing, then
+# calls every `service` operation without the secret, with a wrong one and with an agent's session
+# token, and expects 401 each time. Change this file and the code together.
+#
+# Keys of an operation ("METHOD /path" of the OpenAPI):
+#   access     public    no secret needed (the probes)
+#              service   the service secret only
+#   callers    the services of the instance that call it, for the review
+#   personal   what the answer carries about a person, for the review (never a value of the
+#              inventory: ids, counts, step statuses)
+#   note       the rule when it is not obvious
+
+version: 1
+api: compliance
+
+operations:
+  # --- Probes: no secret ---
+  GET /health: {access: public}
+  GET /ready: {access: public}
+
+  # --- Scan of the instance ---
+  POST /api/v1/scans:
+    access: service
+    callers: [scan CronJob, operators through the service secret]
+    note: runs the scans now, then the action of each kind of finding
+
+  # --- Erasure of an account ---
+  POST /api/v1/erasures/{userId}:
+    access: service
+    callers: [Mairie360_API]
+    personal: [user_id, revoked_sessions (session ids, never a token)]
+    note: the business API checks that the caller is an administrator before it calls this route
+  GET /api/v1/erasures/{userId}:
+    access: service
+    callers: [Mairie360_API]
+    personal: [steps of the erasure of the account]
+
+  # --- Log masking ---
+  GET /api/v1/masking-patterns:
+    access: service
+    callers: [OpenTelemetry Collector of the instance]
