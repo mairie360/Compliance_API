@@ -36,6 +36,9 @@ if [ ! -f "$CICD_DIR/tests/k6/coverage.js" ]; then
 fi
 
 echo "==> [1/4] Starting the stack and the k6 load test..."
+# Its own compose project: `down -v` then only drops this stack's volumes, never the dev stack's
+# database (both files declare `postgres-data` and sit in the same folder).
+export COMPOSE_PROJECT_NAME="compliance-api-performance-test"
 docker compose -f "$COMPOSE_FILE" up -d
 
 echo "==> [2/4] Waiting for the k6 load test to finish..."

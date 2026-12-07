@@ -13,7 +13,7 @@
 # The routes under /api accept no JWT: the services of the instance send a shared secret in
 # `X-Internal-Token`, read by the API from COMPLIANCE_API_TOKEN (at least 32 characters, the API
 # refuses to start otherwise). Each run gets a fresh one (an exported COMPLIANCE_API_TOKEN of at
-# least 32 characters wins). JWT_PUBLIC_KEY is still required by mairie360_api_lib's startup check,
+# least 32 characters, all in [A-Za-z0-9._~-], wins). JWT_PUBLIC_KEY is still required by mairie360_api_lib's startup check,
 # and the signed tokens serve the negative cases: a session JWT, even with the role `service`, must
 # be refused.
 #

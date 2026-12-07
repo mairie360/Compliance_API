@@ -31,6 +31,9 @@ JWT_ROLE_SERVICE="$(sign_jwt 1 service 3600)" || exit 1
 export JWT_ROLE_SERVICE
 
 echo "==> [1/4] Starting the stack and the newman collection..."
+# Its own compose project: `down -v` then only drops this stack's volumes, never the dev stack's
+# database (both files declare `postgres-data` and sit in the same folder).
+export COMPOSE_PROJECT_NAME="compliance-api-integration-test"
 docker compose -f "$COMPOSE_FILE" up -d
 
 echo "==> [2/4] Waiting for the newman collection to finish..."

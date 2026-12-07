@@ -36,6 +36,9 @@ if [ ! -f "$CICD_DIR/tests/k6/coverage.js" ]; then
 fi
 
 echo "==> [1/4] Starting the stack and the ZAP scan..."
+# Its own compose project: `down -v` then only drops this stack's volumes, never the dev stack's
+# database (both files declare `postgres-data` and sit in the same folder).
+export COMPOSE_PROJECT_NAME="compliance-api-security-test"
 docker compose -f "$COMPOSE_FILE" up -d
 
 echo "==> [2/4] Waiting for the ZAP scan to finish..."
