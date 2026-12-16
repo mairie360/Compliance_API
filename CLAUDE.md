@@ -250,6 +250,15 @@ Connectors (`src/erasure/connectors/`, env vars, all optional):
 - Redis: `REDIS_ERASURE_URL`, `REDIS_ERASURE_PATTERNS` (comma-separated, `{user_id}` replaced).
 - Backup key (MAIR-500): `SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID`, `SCW_REGION`, `KEY_MANAGER_URL`
   (tests); destroys the user's key in Scaleway Key Manager (`backup::keys`), see below.
+Before any step, `fn_erasure_refusal` tells whether `anonymize_user()` would refuse (seeded
+administrator, no other active administrator to take the account's objects over): the request then
+answers `409 {"reason"}` (`404` for an unknown account), the unfinished steps are recorded `refused`
+(terminal, never retried, journaled `erasure_refused`) and no step outside the database runs, so the
+Resend contact of an account that stays is never deleted; a new request runs the steps again once it
+is allowed. The `202` answer carries the steps and `anonymization`, the answer of `anonymize_user()`
+when the database step ran in that request (the business API publishes its `revoked_sessions`).
+After each scheduled scan, the accounts archived longer than the `users` retention policy
+(`fn_archived_overdue_users`) are erased one by one through the same steps (`erase_archived_overdue`).
 Tests fake the store and the connectors; Resend is tested against `wiremock`. Core is the only account system: there is no Keycloak step any more (`erasure_steps` rows of that step left by earlier versions are ignored until the Database release that removes them; `Storage::Keycloak` is only read back from old journal entries).
 
 ## Log masking patterns and Redis key scan (MAIR-498)

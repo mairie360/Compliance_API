@@ -15,7 +15,7 @@ use compliance_api::endpoints::health::wait_for_postgres;
 use compliance_api::endpoints::swagger::{api_docs_enabled, ApiDoc, API_DOCS_ENABLED};
 use compliance_api::endpoints::{config, health};
 use compliance_api::erasure::connectors::Connectors;
-use compliance_api::erasure::{retry_unfinished, DEFAULT_RETRY_SECONDS};
+use compliance_api::erasure::{erase_archived_overdue, retry_unfinished, DEFAULT_RETRY_SECONDS};
 use compliance_api::scan::{run_scans, scan_interval};
 use compliance_api::store::pg::PgStore;
 
@@ -59,9 +59,15 @@ async fn main() -> std::io::Result<()> {
         tracing::error!("Postgres did not answer at startup, exiting");
         return Err(std::io::Error::other("Postgres unreachable at startup"));
     }
-    // Permanent scan (MAIR-498): every SCAN_INTERVAL_SECONDS (6 h by default, 0 disables it).
+    // Erasure connectors (MAIR-498) and the background retry of the unfinished erasures, every
+    // ERASURE_RETRY_SECONDS (5 min by default).
+    let connectors = web::Data::new(Connectors::from_env());
+    // Permanent scan (MAIR-498): every SCAN_INTERVAL_SECONDS (6 h by default, 0 disables it). The
+    // accounts archived longer than the `users` retention policy are erased after each scan, through
+    // the same steps as an administrator's erasure.
     if let Some(interval) = scan_interval(get_env_var("SCAN_INTERVAL_SECONDS").as_deref()) {
         let store = PgStore::new(state.get_smart_db().clone());
+        let connectors = connectors.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             loop {
@@ -69,12 +75,12 @@ async fn main() -> std::io::Result<()> {
                 if let Err(error) = run_scans(&store).await {
                     tracing::error!(error = %error, "scheduled compliance scan failed");
                 }
+                if let Err(error) = erase_archived_overdue(&store, &connectors).await {
+                    tracing::error!(error = %error, "erasure of the archived accounts failed");
+                }
             }
         });
     }
-    // Erasure connectors (MAIR-498) and the background retry of the unfinished erasures, every
-    // ERASURE_RETRY_SECONDS (5 min by default).
-    let connectors = web::Data::new(Connectors::from_env());
     {
         let store = PgStore::new(state.get_smart_db().clone());
         let connectors = connectors.clone();
