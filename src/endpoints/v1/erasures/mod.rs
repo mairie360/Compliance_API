@@ -1,5 +1,5 @@
 //! `POST` / `GET /api/v1/erasures/{userId}` (MAIR-498): requests (or resumes) and reads the
-//! erasure of a user. Service token only: Core_API calls it when an administrator erases an
+//! erasure of a user. Service secret only: Core_API calls it when an administrator erases an
 //! account.
 
 use crate::auth::ServiceCaller;
@@ -23,11 +23,11 @@ fn store(state: &AppState) -> PgStore {
                    (`anonymize_user`), then the S3 objects, the Redis keys and the backup key \
                    (MAIR-500). Each step is idempotent, recorded in `erasure_steps`, journaled as \
                    proof without the data, and retried in the background until done. A service \
-                   that is not configured on the instance is recorded as such. Service token only.",
+                   that is not configured on the instance is recorded as such. Service secret (`X-Internal-Token`) only.",
     params(("userId" = i32, Path, description = "Id of the account to erase.")),
     responses(
         (status = 202, description = "Erasure started or resumed: the steps and their status.", body = [StepState]),
-        (status = 401, description = "Missing, invalid or non-service token.", body = String, content_type = "text/plain"),
+        (status = 401, description = "Missing or wrong `X-Internal-Token` service secret (a JWT is never accepted).", body = String, content_type = "text/plain", example = json!("Missing or invalid service token.")),
         (status = 404, description = "No such account.", body = String, content_type = "text/plain"),
         (status = 500, description = "The erasure could not be recorded.", body = String, content_type = "text/plain")
     ),
@@ -65,11 +65,11 @@ pub async fn start_erasure(
     path = "/erasures/{userId}",
     summary = "Read the erasure of a user",
     description = "The steps of the erasure of the user and their status (`last_error` never holds a \
-                   value of the user). Service token only.",
+                   value of the user). Service secret (`X-Internal-Token`) only.",
     params(("userId" = i32, Path, description = "Id of the account.")),
     responses(
         (status = 200, description = "The steps of the erasure.", body = [StepState]),
-        (status = 401, description = "Missing, invalid or non-service token.", body = String, content_type = "text/plain"),
+        (status = 401, description = "Missing or wrong `X-Internal-Token` service secret (a JWT is never accepted).", body = String, content_type = "text/plain", example = json!("Missing or invalid service token.")),
         (status = 404, description = "No erasure was requested for this account.", body = String, content_type = "text/plain"),
         (status = 500, description = "The steps could not be read.", body = String, content_type = "text/plain")
     ),

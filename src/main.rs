@@ -9,6 +9,7 @@
 
 use actix_web::{middleware, web, App, HttpServer};
 
+use compliance_api::auth::ServiceToken;
 use compliance_api::database::pg_url::build_pg_url;
 use compliance_api::endpoints::health::wait_for_postgres;
 use compliance_api::endpoints::swagger::{api_docs_enabled, ApiDoc, API_DOCS_ENABLED};
@@ -38,6 +39,12 @@ async fn main() -> std::io::Result<()> {
     // `LOG_FORMAT=json` for JSON lines), plus the trace export when `OTEL_EXPORTER_OTLP_ENDPOINT`
     // is set (MAIR-503); flushed on drop.
     let _telemetry = init_telemetry("compliance-api");
+    // Secret the services of the instance send in `X-Internal-Token` (`COMPLIANCE_API_TOKEN`, at
+    // least 32 characters). Without it nothing under `/api` could be called safely: refuse to start.
+    let service_token = web::Data::new(ServiceToken::from_env(get_env_var).map_err(|e| {
+        tracing::error!("service token: {e}");
+        std::io::Error::other(e)
+    })?);
     let redis_url = get_critical_env_var("REDIS_URL");
     let db_user = get_critical_env_var("DB_USER");
     let db_password = get_critical_env_var("DB_PASSWORD");
@@ -96,6 +103,7 @@ async fn main() -> std::io::Result<()> {
         App::new()
             .app_data(data.clone())
             .app_data(connectors.clone())
+            .app_data(service_token.clone())
             .wrap(middleware::Logger::default())
             // One span per request (MAIR-503), including those refused by the service-token gate;
             // it continues the `traceparent` of the caller.
@@ -116,7 +124,7 @@ async fn main() -> std::io::Result<()> {
             .service(health::health)
             .service(health::ready)
             // 3. Endpoints for the other services of the instance: every handler takes a
-            //    `ServiceCaller` (service JWT, `auth.rs`); no agent calls this service.
+            //    `ServiceCaller` (`X-Internal-Token` secret, `auth.rs`); no agent calls this service.
             .service(web::scope("/api").configure(config))
     })
     .bind(bind_address)?;

@@ -111,9 +111,11 @@ services:
     environment:
       <<: *common-env
       PUBLIC_URL: http://compliance.development.mairie360.fr
-      # MAIR-680: Core's public key only, no JWT_SECRET, so every HS256 token is refused. Fresh key
-      # pair per run from the matching *_test.sh script (test_secrets.sh), which also signs the
-      # runners' tokens with it: no key or token is committed.
+      # Service secret the callers send in X-Internal-Token (no JWT is accepted under /api): fresh
+      # per run from the matching *_test.sh script (test_secrets.sh), never committed.
+      COMPLIANCE_API_TOKEN: ${COMPLIANCE_API_TOKEN:?COMPLIANCE_API_TOKEN must be set, run the matching *_test.sh script}
+      # Still required by mairie360_api_lib's startup check (no JWT_SECRET, HS256 refused). Fresh
+      # key pair per run from test_secrets.sh: no key or token is committed.
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?JWT_PUBLIC_KEY must be set, run the matching *_test.sh script}
       JWT_TIMEOUT: 3600
     depends_on:
@@ -159,8 +161,8 @@ services:
     environment:
       - BASE_URL=http://compliance:3004
       - OPENAPI_SPEC=/spec/openapi.json
-      # Service token of the run (role=service), signed by performance_test.sh like Core (MAIR-680).
-      - JWT=${SERVICE_JWT:?SERVICE_JWT must be set, run ./performance_test.sh}
+      # Service secret of the run, sent in X-Internal-Token (test_secrets.sh).
+      - COMPLIANCE_API_TOKEN=${COMPLIANCE_API_TOKEN:?COMPLIANCE_API_TOKEN must be set, run ./performance_test.sh}
     depends_on:
       compliance-ready:
         condition: service_completed_successfully

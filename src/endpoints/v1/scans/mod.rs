@@ -1,4 +1,4 @@
-//! `POST /api/v1/scans` (MAIR-498): runs the database scan now (service token only).
+//! `POST /api/v1/scans` (MAIR-498): runs the database scan now (service secret only).
 
 use crate::auth::ServiceCaller;
 use crate::scan::run_scans;
@@ -15,11 +15,10 @@ use mairie360_api_lib::state::AppState;
                    the free text of the messages is out of scope) and, when configured, of the Redis keys \
                    without TTL or with a TTL above `REDIS_LONG_TTL_SECONDS` (by prefix), writes each \
                    finding to the compliance journal and returns them: counts and locations, never a \
-                   value. Service token only \
-                   (`role: service`, EdDSA JWT signed with Core's key, MAIR-680).",
+                   value. Service secret (`X-Internal-Token`) only.",
     responses(
         (status = 200, description = "Findings of the scan (possibly empty).", body = [Finding]),
-        (status = 401, description = "Missing, invalid or non-service token.", body = String, content_type = "text/plain"),
+        (status = 401, description = "Missing or wrong `X-Internal-Token` service secret (a JWT is never accepted).", body = String, content_type = "text/plain", example = json!("Missing or invalid service token.")),
         (status = 500, description = "The scan could not run.", body = String, content_type = "text/plain")
     ),
     tag = "Compliance"

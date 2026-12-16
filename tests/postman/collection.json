@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Compliance API integration tests",
-    "description": "Smoke tests replayed by newman in CI (MAIR-117). `baseUrl` is injected by docker-compose-integration.yml; the default in environment.json targets a local stack. Only services call this API (MAIR-498) and it only holds Core's public key (MAIR-680): integration_test.sh signs, with the run's key, a service token (role service), a plain agent token (user 2, seeded by init-test.sql), a forged and an expired service token and passes them with --env-var; the pre-request script only forges an HS256 token, which must be refused. This collection covers the service probes, the OpenAPI document and the service-token gate.",
+    "description": "Smoke tests replayed by newman in CI. `baseUrl` is injected by docker-compose-integration.yml; the default in environment.json targets a local stack. Only services call this API: they send the instance's service secret in `X-Internal-Token` and no JWT is accepted. integration_test.sh generates the secret of the run (test_secrets.sh, `internal_token`) and signs, with the run's Ed25519 key, a valid session JWT whose role is `service` (`jwt_role_service`), which must be refused; the pre-request script derives a wrong secret of the same length. This collection covers the service probes, the OpenAPI document, the service-secret gate and the scan and erasure journeys.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -10,17 +10,13 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// MAIR-680: the API only holds Core's public key. The EdDSA tokens (jwt_service, jwt_agent,",
-          "// jwt_forged, jwt_expired) are signed by integration_test.sh with the run's key and passed with",
-          "// --env-var (the Postman sandbox cannot sign EdDSA). This script only forges jwt_hs256: an HS256",
-          "// service token signed with a random secret, which the API must refuse whatever the secret.",
-          "const cryptoJs = require('crypto-js');",
-          "const b64url = (words) => cryptoJs.enc.Base64.stringify(words).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
-          "const header = b64url(cryptoJs.enc.Utf8.parse(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));",
-          "const exp = Math.floor(Date.now() / 1000) + 3600;",
-          "const payload = b64url(cryptoJs.enc.Utf8.parse(JSON.stringify({ sub: 'zap-scan', role: 'service', exp })));",
-          "const secret = cryptoJs.lib.WordArray.random(32);",
-          "pm.environment.set('jwt_hs256', `${header}.${payload}.${b64url(cryptoJs.HmacSHA256(`${header}.${payload}`, secret))}`);"
+          "// The service secret of the run (internal_token) and a session JWT with the role `service`",
+          "// (jwt_role_service, signed with the run's EdDSA key: the Postman sandbox cannot sign EdDSA) are",
+          "// passed with --env-var by docker-compose-integration.yml. This script only derives a wrong secret of",
+          "// the same length, so the refusal is not a mere length check.",
+          "const secret = pm.environment.get('internal_token') || '';",
+          "const flip = (c) => (c === 'a' ? 'b' : 'a');",
+          "pm.environment.set('wrong_internal_token', secret.length > 0 ? flip(secret[0]) + secret.slice(1) : 'x'.repeat(64));"
         ]
       }
     }
@@ -139,7 +135,7 @@
       "name": "Auth",
       "item": [
         {
-          "name": "Service route without JWT is rejected",
+          "name": "Service route without X-Internal-Token is rejected",
           "request": {
             "method": "GET",
             "header": [],
@@ -163,6 +159,11 @@
                 "exec": [
                   "pm.test(\"Status is 401\", function () {",
                   "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
                   "});"
                 ]
               }
@@ -171,51 +172,13 @@
           "response": []
         },
         {
-          "name": "MAIR-680 EdDSA JWT signed with another key under Core's kid is rejected",
+          "name": "Wrong service secret of the same length is rejected",
           "request": {
             "method": "GET",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{jwt_forged}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/masking-patterns",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "masking-patterns"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 401\", function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "response": []
-        },
-        {
-          "name": "MAIR-680 HS256 service JWT is rejected without JWT_SECRET",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{jwt_hs256}}",
+                "key": "X-Internal-Token",
+                "value": "{{wrong_internal_token}}",
                 "type": "text"
               }
             ],
@@ -240,9 +203,10 @@
                   "pm.test(\"Status is 401\", function () {",
                   "    pm.response.to.have.status(401);",
                   "});",
-                  "pm.test(\"Error answer is plain text and does not echo the token\", function () {",
-                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.not.include('html');",
-                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_hs256'));",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
                   "});"
                 ]
               }
@@ -251,13 +215,65 @@
           "response": []
         },
         {
-          "name": "Expired service JWT is rejected",
+          "name": "Service secret with a missing character is rejected",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token_short}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/masking-patterns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "masking-patterns"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('internal_token_short', (pm.environment.get('internal_token') || '').slice(0, -1));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1309 Session JWT with role service is rejected without X-Internal-Token",
           "request": {
             "method": "GET",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{jwt_expired}}",
+                "value": "Bearer {{jwt_role_service}}",
                 "type": "text"
               }
             ],
@@ -281,6 +297,11 @@
                 "exec": [
                   "pm.test(\"Status is 401\", function () {",
                   "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
                   "});"
                 ]
               }
@@ -289,13 +310,13 @@
           "response": []
         },
         {
-          "name": "Agent JWT signed by Core is rejected (not a service token)",
+          "name": "MAIR-1309 Session JWT with role service sent as X-Internal-Token is rejected",
           "request": {
             "method": "GET",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{jwt_agent}}",
+                "key": "X-Internal-Token",
+                "value": "{{jwt_role_service}}",
                 "type": "text"
               }
             ],
@@ -319,6 +340,11 @@
                 "exec": [
                   "pm.test(\"Status is 401\", function () {",
                   "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
                   "});"
                 ]
               }
@@ -327,13 +353,13 @@
           "response": []
         },
         {
-          "name": "MAIR-680 Valid service JWT is accepted (EdDSA, Core's key)",
+          "name": "MAIR-1309 Service secret is accepted",
           "request": {
             "method": "GET",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{jwt_service}}",
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
                 "type": "text"
               }
             ],
@@ -359,12 +385,7 @@
                   "    pm.response.to.have.status(200);",
                   "});",
                   "pm.test(\"The masking patterns are listed\", function () {",
-                  "    pm.expect(pm.response.json()).to.be.an('array');",
-                  "});",
-                  "pm.test(\"The token is an EdDSA token under Core's kid (MAIR-680)\", function () {",
-                  "    const header = JSON.parse(atob(pm.environment.get('jwt_service').split('.')[0].replace(/-/g, '+').replace(/_/g, '/')));",
-                  "    pm.expect(header.alg).to.eql('EdDSA');",
-                  "    pm.expect(header.kid).to.be.a('string').and.not.empty;",
+                  "    pm.expect(pm.response.json()).to.be.an('array').that.is.not.empty;",
                   "});"
                 ]
               }
@@ -374,6 +395,225 @@
         }
       ],
       "description": "Only services call this API (MAIR-498): every /api route takes a service JWT (role service). MAIR-680: the token must be signed by Core's Ed25519 key; GET /api/v1/masking-patterns (no database) stands for every route."
+    },
+    {
+      "name": "Scan and erasure",
+      "item": [
+        {
+          "name": "MAIR-1309 A session JWT with role service cannot erase an account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_role_service}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1309 The refused call started no erasure",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404: no erasure was requested for account 2\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Scan with the service secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"The findings are listed (counts and locations only)\", function () {",
+                  "    const findings = pm.response.json();",
+                  "    pm.expect(findings).to.be.an('array');",
+                  "    findings.forEach((f) => pm.expect(f).to.include.keys('kind', 'location', 'rows'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Service starts the erasure of account 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"The steps of the erasure are returned\", function () {",
+                  "    const steps = pm.response.json();",
+                  "    pm.expect(steps).to.be.an('array').that.is.not.empty;",
+                  "    steps.forEach((s) => pm.expect(s).to.include.keys('step', 'status', 'attempts'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Erasure steps of account 2 are read back",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/erasures/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "erasures",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"The steps are recorded\", function () {",
+                  "    const steps = pm.response.json();",
+                  "    pm.expect(steps).to.be.an('array').that.is.not.empty;",
+                  "    steps.forEach((s) => pm.expect(s.status).to.be.a('string'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
     }
   ]
 }
