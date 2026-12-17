@@ -6,10 +6,10 @@
 version: 1
 patterns:
   - name: email
-    regex: '(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'
+    regex: '(?i)[\p{L}\p{N}._%+-]+[@＠][\p{L}\p{N}.-]+\.\p{L}{2,}'
     replacement: '<email>'
   - name: phone_fr
-    regex: '(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}'
+    regex: '(?:(?:\+|\b00)\s?(?:33|262|590|594|596|692|687|689)\s?(?:\(0\))?\s?[1-9](?:[\s.-]?\d){8}|\b0262(?:[\s.-]?\d{2}){3}|\b0[1-9](?:[\s.-]?\d{2}){4})'
     replacement: '<phone>'
   - name: jwt
     regex: 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'

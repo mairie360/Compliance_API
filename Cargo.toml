@@ -38,6 +38,7 @@ url = "2.5"
 wiremock = "0.6.5"
 # Feeds the in-memory span exporter of `tests/telemetry_test.rs`.
 tracing-subscriber = "0.3.23"
+proptest = "1.12.0"
 
 
 [profile.dev]
