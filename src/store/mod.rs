@@ -250,6 +250,43 @@ pub trait ComplianceStore: Send + Sync {
     /// `fn_archived_overdue_users()`: the accounts archived longer than the `users` retention
     /// policy, not anonymized yet.
     async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError>;
+    /// End (nanoseconds since the epoch) of the window the last stored-log scan read, from its
+    /// `log_scan_window` journal entry (MAIR-1364); `None` before the first scan.
+    async fn last_log_scan_end(&self) -> Result<Option<i64>, StoreError> {
+        Ok(None)
+    }
+    /// A page of the matches the stored-log scan listed, newest first, with the total (MAIR-1364).
+    async fn log_findings(
+        &self,
+        _limit: u32,
+        _offset: u32,
+    ) -> Result<(Vec<LogFinding>, i64), StoreError> {
+        Ok((vec![], 0))
+    }
+}
+
+/// A match of the stored-log scan, as listed in the journal for review (MAIR-1364): never the
+/// value, the line is masked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LogFinding {
+    /// Journal entry id.
+    #[schema(example = 128)]
+    pub id: i64,
+    /// Type of personal data the broad pattern looks for.
+    #[schema(example = "email")]
+    pub data_type: String,
+    /// Where the line was written: `namespace/pod/container`.
+    #[schema(example = "mairie360-dev/mairie360-api-7c9d/mairie360-api")]
+    pub source: String,
+    /// Date of the log line (RFC 3339, nanoseconds), absent when the entry carries none.
+    #[schema(example = "2026-12-18T10:00:00.123456789Z", nullable)]
+    pub log_time: Option<String>,
+    /// When the scan listed it.
+    #[schema(example = "2026-12-18T12:00:03.4Z")]
+    pub detected_at: String,
+    /// The line with the personal data replaced and cut short: never the value.
+    #[schema(example = "created <email>", nullable)]
+    pub masked_line: Option<String>,
 }
 
 /// A store failure, described without the data (the lib's errors are already value-free).

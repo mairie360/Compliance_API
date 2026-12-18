@@ -1,8 +1,8 @@
 //! `ComplianceStore` on Postgres, as the `compliance_api` role (MAIR-498).
 
 use super::{
-    Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, Refusal, Step,
-    StepState, StepStatus, StoreError,
+    Anonymization, ComplianceStore, ErasureTargets, Finding, JournalEntry, LogFinding, Refusal,
+    Step, StepState, StepStatus, StoreError,
 };
 use async_trait::async_trait;
 use mairie360_api_lib::database::db_interface::{ApiRequestDto, QueryParam};
@@ -111,6 +111,34 @@ view!(
     ArchivedOverdueView,
     "SELECT row_to_json(t) FROM (SELECT fn_archived_overdue_users() AS id) t"
 );
+
+view!(
+    LastLogScanView,
+    "SELECT row_to_json(t) FROM (SELECT cause_hint FROM compliance_journal WHERE kind = 'log_scan_window' AND storage = 'logs' ORDER BY id DESC LIMIT 1) t"
+);
+view!(
+    LogFindingsView,
+    "SELECT row_to_json(t) FROM (SELECT id, kind, location, cause_hint, masked_excerpt, detected_at::text AS detected_at FROM compliance_journal WHERE storage = 'logs' AND action = 'detected' AND kind LIKE 'log\\_%' AND kind <> 'log_scan_window' ORDER BY detected_at DESC, id DESC LIMIT $1 OFFSET $2) t"
+);
+view!(
+    LogFindingsCountView,
+    "SELECT count(*) FROM compliance_journal WHERE storage = 'logs' AND action = 'detected' AND kind LIKE 'log\\_%' AND kind <> 'log_scan_window'"
+);
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+struct LastLogScanRow {
+    cause_hint: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+struct LogFindingRow {
+    id: i64,
+    kind: String,
+    location: String,
+    cause_hint: Option<String>,
+    masked_excerpt: Option<String>,
+    detected_at: String,
+}
 
 #[derive(Debug, serde::Serialize, Deserialize)]
 struct UserIdRow {
@@ -253,6 +281,61 @@ impl ComplianceStore for PgStore {
             .await
             .map_err(err)?;
         Ok(rows.into_iter().map(|r| r.id).collect())
+    }
+
+    async fn last_log_scan_end(&self) -> Result<Option<i64>, StoreError> {
+        let rows = self
+            .db
+            .fetch_all::<LastLogScanRow, _>(&LastLogScanView { params: vec![] })
+            .await
+            .map_err(err)?;
+        Ok(rows
+            .into_iter()
+            .next()
+            .and_then(|r| r.cause_hint)
+            .and_then(|hint| crate::scan::logs::window_end_of(&hint)))
+    }
+
+    async fn log_findings(
+        &self,
+        limit: u32,
+        offset: u32,
+    ) -> Result<(Vec<LogFinding>, i64), StoreError> {
+        let rows = self
+            .db
+            .fetch_all::<LogFindingRow, _>(&LogFindingsView {
+                params: vec![
+                    QueryParam::I64(i64::from(limit)),
+                    QueryParam::I64(i64::from(offset)),
+                ],
+            })
+            .await
+            .map_err(err)?;
+        let total = self
+            .db
+            .fetch_scalar::<i64, _>(&LogFindingsCountView { params: vec![] })
+            .await
+            .map_err(err)?;
+        let items = rows
+            .into_iter()
+            .map(|r| LogFinding {
+                id: r.id,
+                data_type: r
+                    .kind
+                    .strip_prefix(crate::scan::logs::KIND_PREFIX)
+                    .unwrap_or(&r.kind)
+                    .to_owned(),
+                source: r.location,
+                log_time: r
+                    .cause_hint
+                    .as_deref()
+                    .and_then(crate::scan::logs::log_time_of)
+                    .map(str::to_owned),
+                detected_at: r.detected_at,
+                masked_line: r.masked_excerpt,
+            })
+            .collect();
+        Ok((items, total))
     }
 }
 
