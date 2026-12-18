@@ -1,7 +1,9 @@
 //! The permanent scan (MAIR-498): runs the deterministic database scan, journals every finding
 //! (counts and locations only) and returns them. Started on demand (`POST /api/v1/scans`) and
-//! every `SCAN_INTERVAL_SECONDS` (6 hours by default) by `main.rs`.
+//! every `SCAN_INTERVAL_SECONDS` (6 hours by default) by `main.rs`. The stored logs (`logs`,
+//! MAIR-1364) are scanned too when Cockpit's log store is configured.
 
+pub mod logs;
 pub mod redis_keys;
 
 use crate::store::{ComplianceStore, Finding, JournalEntry, StoreError};
@@ -24,7 +26,8 @@ pub async fn run_database_scan(store: &dyn ComplianceStore) -> Result<Vec<Findin
     Ok(findings)
 }
 
-/// Runs the database scan, then the scan of the long-lived Redis keys when `REDIS_SCAN_URL` is set.
+/// Runs the database scan, then the scan of the long-lived Redis keys when `REDIS_SCAN_URL` is set
+/// and the scan of the stored logs when `COCKPIT_LOGS_URL` and `COCKPIT_LOGS_TOKEN` are.
 ///
 /// # Errors
 ///
@@ -37,6 +40,23 @@ pub async fn run_scans(store: &dyn ComplianceStore) -> Result<Vec<Finding>, Stor
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(redis_keys::DEFAULT_LONG_TTL_SECONDS);
         findings.extend(redis_keys::run_redis_scan(store, &keys, long_ttl).await?);
+    }
+    if let Some(source) = logs::LokiLogSource::from_env(&var) {
+        let int = |name: &str| var(name).and_then(|v| v.trim().parse::<i64>().ok());
+        let lookback = int("COCKPIT_LOGS_LOOKBACK_SECONDS")
+            .filter(|v| *v > 0)
+            .unwrap_or(logs::DEFAULT_LOOKBACK_SECONDS);
+        let max_lines = int("COCKPIT_LOGS_MAX_LINES")
+            .and_then(|v| usize::try_from(v).ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(logs::DEFAULT_MAX_LINES);
+        findings.extend(
+            logs::run_log_scan(store, &source, logs::now_ns(), lookback, max_lines)
+                .await?
+                .findings,
+        );
+    } else {
+        tracing::debug!("Cockpit log store not configured: stored log scan skipped");
     }
     Ok(findings)
 }
@@ -122,6 +142,19 @@ pub mod tests {
         }
         async fn archived_overdue_users(&self) -> Result<Vec<i32>, StoreError> {
             Ok(vec![])
+        }
+
+        // Like PgStore: the end of the window is read back from the journal.
+        async fn last_log_scan_end(&self) -> Result<Option<i64>, StoreError> {
+            Ok(self
+                .journal
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|e| e.kind == crate::scan::logs::WINDOW_KIND)
+                .and_then(|e| e.cause_hint.as_deref())
+                .and_then(crate::scan::logs::window_end_of))
         }
     }
 

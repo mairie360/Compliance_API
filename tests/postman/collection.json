@@ -172,6 +172,43 @@
           "response": []
         },
         {
+          "name": "MAIR-1364 Log findings without X-Internal-Token are rejected",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/log-findings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "log-findings"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Error answer is plain text and does not echo a credential\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/plain');",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('internal_token'));",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.environment.get('jwt_role_service'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
           "name": "Wrong service secret of the same length is rejected",
           "request": {
             "method": "GET",
@@ -518,6 +555,57 @@
                   "    const findings = pm.response.json();",
                   "    pm.expect(findings).to.be.an('array');",
                   "    findings.forEach((f) => pm.expect(f).to.include.keys('kind', 'location', 'rows'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "MAIR-1364 The log findings are listed for review (none without a log store)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internal_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/log-findings?limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "log-findings"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"A page of findings, the line masked and never the value\", function () {",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page).to.include.keys('items', 'total', 'limit', 'offset');",
+                  "    pm.expect(page.limit).to.eql(10);",
+                  "    pm.expect(page.items).to.be.an('array');",
+                  "    page.items.forEach((f) => pm.expect(f).to.include.keys('id', 'data_type', 'source', 'detected_at'));",
                   "});"
                 ]
               }

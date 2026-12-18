@@ -274,6 +274,34 @@ prefix (before the first `:`) and journals `redis_no_ttl` / `redis_long_ttl` (TT
 `REDIS_LONG_TTL_SECONDS`, 30 days by default): counts per prefix, never a key or a value. It runs
 with the database scan (`run_scans`), from `POST /api/v1/scans` and the background loop.
 
+## Scan of the stored logs (MAIR-1364)
+
+The collector masks the logs with the precise patterns above before Cockpit stores them; the scan
+reads them back to find what slipped through (`src/scan/logs.rs`). It only **lists**: nothing is
+erased, no line is modified (the log store is only queried with `GET`), the human who reads the
+list decides.
+- **Source**: the Loki API of the Cockpit logs data source, optional like the other connectors:
+  `COCKPIT_LOGS_URL` (base URL) and `COCKPIT_LOGS_TOKEN` (a Cockpit token that can read logs, sent as
+  `X-Token`); without both the scan is skipped. `COCKPIT_LOGS_SELECTOR` (LogQL, every stream by
+  default), `COCKPIT_LOGS_LOOKBACK_SECONDS` (first window, 24 h), `COCKPIT_LOGS_MAX_LINES` (per scan,
+  20 000: a full read stops at its last line and the next scan goes on from there).
+- **Patterns**: `broad-log-patterns.yaml`, deliberately wide (e-mail, phone, IBAN, social security
+  number, JWT, bearer token, password hash, `password=`-like assignments, person fields), false
+  positives expected. Separate from `masking-patterns.yaml`, which is synchronised with the
+  collector in Deploiment: do not merge them. A pattern must not match the placeholders of the
+  masking (`<email>`...): a correctly masked line is not a finding.
+- **Journal**: one entry per match, `storage = logs`, `action = detected`, `kind = log_<pattern>`,
+  `location` = `namespace/pod/container`, `masked_excerpt` = the line with the precise patterns and
+  every broad match replaced, cut to 300 characters, `cause_hint` = `log_time=<RFC 3339>;pattern=<name>`.
+  Never the value. One `log_scan_window` entry per scan holds the end of the window read
+  (`until_ns=`), written in the same transaction, so a line is listed once and a failed write leaves
+  nothing. A scan that did not run catches up on 7 days at most.
+- **List**: `GET /api/v1/log-findings` (`limit`, `offset`; service secret), newest first. The
+  database role needs `SELECT` on `compliance_journal` (it has it).
+- Tests: `scan::logs` (patterns, masked line without the value, window, paging, `wiremock` Loki:
+  `GET` only, errors without a line). Newman checks the route and its 401; the stacks configure no
+  log store, so the injection itself is a unit test.
+
 ## Backups encrypted with a key per user (MAIR-500)
 
 Crypto-shredding of the backups: the live database stays in clear; `src/backup/` and the second
