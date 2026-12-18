@@ -18,7 +18,7 @@
 # be refused.
 #
 # Exports JWT_PUBLIC_KEY, COMPLIANCE_API_TOKEN and ADMIN_JWT (user 1, the Admin seeded by
-# liquibase, valid 2 hours) and defines sign_jwt and sign_jwt_file. Needs openssl 3.
+# liquibase, valid 2 hours) and defines sign_jwt. Needs openssl 3.
 
 # The runners pass it through compose command lines and ZAP's replacer (shell-split): an exported
 # value must stay within [A-Za-z0-9._~-], otherwise a fresh one is drawn.
@@ -61,19 +61,6 @@ sign_jwt() {
     rm -f "$input"
     [ -n "$signature" ] || return 1
     printf '%s.%s.%s' "$header" "$payload" "$signature"
-}
-
-# sign_jwt_file <file> <role> <ttl-seconds> <sub>...: writes { "<sub>": "<EdDSA JWT>", ... } to
-# <file>, for k6, whose WebCrypto cannot sign Ed25519.
-sign_jwt_file() {
-    local file="$1" role="$2" ttl="$3" sub separator='{'
-    shift 3
-    : >"$file" || return 1
-    for sub in "$@"; do
-        printf '%s"%s":"%s"' "$separator" "$sub" "$(sign_jwt "$sub" "$role" "$ttl")" >>"$file" || return 1
-        separator=','
-    done
-    printf '}\n' >>"$file"
 }
 
 ADMIN_JWT="$(sign_jwt 1 admin 7200)" || return 1
