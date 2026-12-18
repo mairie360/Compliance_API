@@ -5,11 +5,11 @@
 
 use compliance_api::backup::keys::{InMemoryKeyManager, KeyManager};
 use compliance_api::backup::{plan, seal};
+use mairie360_api_lib::test_setup::testcontainers::core::{IntoContainerPort, WaitFor};
+use mairie360_api_lib::test_setup::testcontainers::runners::AsyncRunner;
+use mairie360_api_lib::test_setup::testcontainers::{GenericImage, ImageExt};
 use sqlx::{PgPool, Row};
 use std::path::Path;
-use testcontainers::core::{IntoContainerPort, WaitFor};
-use testcontainers::runners::AsyncRunner;
-use testcontainers::{GenericImage, ImageExt};
 
 const SCHEMA: &str = r#"
 CREATE TABLE users (id SERIAL PRIMARY KEY, first_name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,

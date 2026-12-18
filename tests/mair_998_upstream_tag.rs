@@ -1,4 +1,4 @@
-//! MAIR-998: the cargo tests (testcontainers) and the docker compose stacks run the Database images
+//! MAIR-998: the cargo tests (the lib's testcontainers) and the docker compose stacks run the Database images
 //! of the stage under test instead of a pinned release. Every `ghcr.io/mairie360/database` and
 //! `liquibase-migrations` image of the compose files uses the moving tag `${UPSTREAM_TAG:-dev}`,
 //! which mairie360/CICD sets to `dev` (PRs, main), `staging` (promote-staging gates) or `latest`
