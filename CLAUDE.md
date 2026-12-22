@@ -57,6 +57,12 @@ percent-encoded path); this API's own routes are guarded by the service secret i
 adds its own negative tests next to the positive ones: non-admin on an admin route, another user reading /
 modifying / deleting the resource, an id in the body that differs from the id in the URL.
 
+`access-matrix.yaml` (MAIR-1241, same model as the modules of Mairie360_API) says who may call each operation:
+`public` (the probes) or `service` (the service secret). No agent role opens anything here.
+`tests/endpoints/access_matrix.rs` fails when an operation of the OpenAPI is missing from it (or the reverse), then
+calls each one without a credential, with the session of every role and with the secret. A new endpoint needs its
+entry there.
+
 End-to-end harnesses (what CI runs on `main` after the dev release; each spins up its own stack from a
 standalone compose file, so env/image changes must be mirrored in all of them): `./integration_test.sh`
 (`docker-compose-integration.yml`, newman replaying `tests/postman/collection.json` with

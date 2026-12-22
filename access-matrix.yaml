@@ -1,0 +1,46 @@
+# Access matrix of Compliance_API (MAIR-1241, same model as the ones of MAIR-288, epic MAIR-284).
+#
+# For every operation of the OpenAPI, who may call it. tests/endpoints/access_matrix.rs reads the
+# spec the API serves and fails when an operation is missing here or listed here without existing,
+# then calls every operation and checks the answer: with the service secret an operation succeeds;
+# without it (no credential, or the valid session of an agent of any role) it answers 401.
+# Change this file and the code together.
+#
+# This API differs from the business modules: no agent ever calls it, so no role and no ownership
+# opens anything, the Admin's included. Only the other services of the instance do, with the secret
+# they share (`X-Internal-Token`, src/auth.rs). The secret does not tell them apart; which pods reach
+# this API is the network policy of Deploiment (`global.compliance.callers`).
+#
+# Keys of an operation ("METHOD /path" of the OpenAPI):
+#   access     public     no credential needed
+#              service    the service secret of the instance only
+#   personal   personal fields of the answer (gdpr/inventory.yaml of Database), for the review
+#   note       the rule when it is not obvious
+
+version: 1
+api: compliance
+# Every one of these roles is refused on every `service` operation.
+roles: [Admin, Maire, Responsable, User, Guest]
+
+operations:
+  # --- Probes: no credential ---
+  GET /health: {access: public}
+  GET /ready: {access: public}
+
+  # --- Service secret only ---
+  POST /api/v1/erasures/{userId}:
+    access: service
+    personal: [anonymization.user_id, anonymization.handed_over_to, anonymization.revoked_sessions]
+    note: "irreversible; the business API checks that an administrator asked for it, this API only checks the secret"
+  GET /api/v1/erasures/{userId}:
+    access: service
+    note: "`last_error` never holds a value of the user"
+  POST /api/v1/scans:
+    access: service
+    note: "on demand, the API also runs the scan by itself; counts and locations, never a value"
+  GET /api/v1/log-findings:
+    access: service
+    note: "`masked_line` holds the log line with the personal data replaced"
+  GET /api/v1/masking-patterns:
+    access: service
+    note: "copied in the log collector configuration; no personal data"
